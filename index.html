@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Stockfish 19 Chess</title>
+  <link rel="stylesheet" href="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.css">
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #262421;
+      color: #e4e4e7;
+      margin: 0;
+      padding: 20px;
+      display: flex;
+      justify-content: center;
+    }
+    .container {
+      display: flex;
+      gap: 20px;
+      max-width: 960px;
+      width: 100%;
+      flex-wrap: wrap;
+    }
+    .board-wrapper {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+    }
+    .eval-bar {
+      width: 24px;
+      height: 440px;
+      background: #403d39;
+      border-radius: 4px;
+      overflow: hidden;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      border: 1px solid #555;
+    }
+    .eval-fill {
+      width: 100%;
+      height: 50%;
+      background: #ffffff;
+      transition: height 0.3s ease;
+    }
+    .eval-score {
+      position: absolute;
+      width: 100%;
+      text-align: center;
+      font-size: 10px;
+      font-weight: bold;
+      top: 6px;
+      color: #fff;
+      text-shadow: 0 0 3px #000;
+      z-index: 2;
+    }
+    #board { width: 440px; }
+    .panel {
+      flex: 1;
+      min-width: 320px;
+      background: #302e2b;
+      padding: 18px;
+      border-radius: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    .status-bar {
+      padding: 10px 12px;
+      background: #21201d;
+      border-radius: 6px;
+      font-weight: 600;
+      color: #81b64c;
+      font-size: 14px;
+    }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; }
+    button, select {
+      padding: 8px 12px;
+      border-radius: 5px;
+      border: none;
+      font-weight: 600;
+      cursor: pointer;
+      font-size: 13px;
+    }
+    button { background: #81b64c; color: #fff; }
+    button:hover { background: #95cc5c; }
+    button.secondary { background: #454340; color: #e4e4e7; }
+    button.secondary:hover { background: #575450; }
+    select { background: #21201d; color: #fff; border: 1px solid #454340; }
+    textarea {
+      width: 100%;
+      height: 85px;
+      background: #21201d;
+      color: #e4e4e7;
+      border: 1px solid #454340;
+      border-radius: 6px;
+      padding: 8px;
+      font-family: monospace;
+      font-size: 12px;
+      resize: vertical;
+    }
+    .moves-box {
+      background: #21201d;
+      padding: 10px;
+      border-radius: 6px;
+      height: 110px;
+      overflow-y: auto;
+      font-family: monospace;
+      font-size: 13px;
+      line-height: 1.6;
+    }
+    .move-item {
+      display: inline-block;
+      padding: 2px 5px;
+      margin: 1px;
+      border-radius: 3px;
+      cursor: pointer;
+    }
+    .move-item:hover { background: #3c3a36; }
+    .move-item.active { background: #81b64c; color: #000; font-weight: bold; }
+    .best-move-info { font-size: 13px; color: #a1a1aa; }
+    .best-move-info span { color: #81b64c; font-weight: bold; }
+  </style>
+</head>
+<body>
+
+<div class="container">
+  <div class="board-wrapper">
+    <div class="eval-bar">
+      <div class="eval-score" id="eval-text">0.0</div>
+      <div class="eval-fill" id="eval-fill"></div>
+    </div>
+    <div id="board"></div>
+  </div>
+
+  <div class="panel">
+    <div class="status-bar" id="status">⏳ Đang kết nối Stockfish 19...</div>
+
+    <div class="controls">
+      <select id="mode">
+        <option value="play">Chế độ: Đấu với Stockfish 19</option>
+        <option value="analyze">Chế độ: Phân tích tự do / PGN</option>
+      </select>
+      <select id="depth">
+        <option value="8">Cấp độ: Dễ (Depth 8)</option>
+        <option value="13" selected>Cấp độ: Khó (Depth 13)</option>
+        <option value="18">Cấp độ: Siêu khó (Depth 18)</option>
+      </select>
+    </div>
+
+    <div class="controls">
+      <button onclick="resetGame()">Ván mới</button>
+      <button class="secondary" onclick="flipBoard()">Xoay bàn cờ</button>
+      <button class="secondary" onclick="undoMove()">Đi lại</button>
+    </div>
+
+    <div class="best-move-info">
+      Gợi ý từ Stockfish 19: <span id="bestmove">-</span>
+    </div>
+
+    <div>
+      <div style="font-size: 13px; margin-bottom: 4px; font-weight: 600;">Danh sách nước đi:</div>
+      <div class="moves-box" id="moves-list"></div>
+      <div class="controls" style="margin-top: 6px;">
+        <button class="secondary" onclick="goToMove(0)">|&lt;</button>
+        <button class="secondary" onclick="goToMove(currentMoveIndex - 1)">&lt; Trước</button>
+        <button class="secondary" onclick="goToMove(currentMoveIndex + 1)">Sau &gt;</button>
+        <button class="secondary" onclick="goToMove(historyMoves.length)">&gt;|</button>
+      </div>
+    </div>
+
+    <div>
+      <div style="font-size: 13px; margin-bottom: 4px; font-weight: 600;">Dán PGN để phân tích:</div>
+      <textarea id="pgn-input" placeholder="Ví dụ: 1. e4 e5 2. Nf3 Nc6 3. Bb5 a6..."></textarea>
+      <button style="margin-top: 6px; width: 100%;" onclick="loadPGN()">Nạp PGN lên bàn cờ</button>
+    </div>
+  </div>
+</div>
+
+<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/chess.js/0.10.3/chess.min.js"></script>
+<script src="https://unpkg.com/@chrisoakman/chessboardjs@1.0.0/dist/chessboard-1.0.0.min.js"></script>
+
+<script>
+  const ENGINE_PATH = './engine/stockfish-19-lite-single.js';
+  const game = new Chess();
+  let board = null;
+  let stockfish = null;
+  let historyMoves = [];
+  let currentMoveIndex = 0;
+
+  function initStockfish() {
+    stockfish = new Worker(ENGINE_PATH);
+    stockfish.onmessage = function(e) {
+      const line = e.data;
+      if (line === 'uciok') {
+        document.getElementById('status').textContent = '✅ Stockfish 19 sẵn sàng! Lượt của Trắng.';
+      }
+      if (line.includes('score cp') || line.includes('score mate')) {
+        updateEvalBar(line);
+      }
+      if (line.startsWith('bestmove')) {
+        const bestMove = line.split(' ')[1];
+        document.getElementById('bestmove').textContent = bestMove;
+        if (document.getElementById('mode').value === 'play' && game.turn() === 'b' && !game.game_over()) {
+          game.move({
+            from: bestMove.substring(0, 2),
+            to: bestMove.substring(2, 4),
+            promotion: bestMove.length > 4 ? bestMove[4] : 'q'
+          });
+          board.position(game.fen());
+          syncHistory();
+          updateStatus();
+          analyzeCurrentPosition();
+        }
+      }
+    };
+    stockfish.postMessage('uci');
+    stockfish.postMessage('setoption name Hash value 16');
+  }
+
+  function updateEvalBar(line) {
+    const turnMultiplier = game.turn() === 'w' ? 1 : -1;
+    let scoreText = '0.0';
+    let whitePercent = 50;
+
+    if (line.includes('score mate')) {
+      const mateIn = parseInt(line.split('score mate ')[1].split(' ')[0]) * turnMultiplier;
+      scoreText = (mateIn > 0 ? '+M' : '-M') + Math.abs(mateIn);
+      whitePercent = mateIn > 0 ? 100 : 0;
+    } else if (line.includes('score cp')) {
+      const cp = parseInt(line.split('score cp ')[1].split(' ')[0]) * turnMultiplier;
+      scoreText = (cp > 0 ? '+' : '') + (cp / 100).toFixed(1);
+      whitePercent = Math.max(5, Math.min(95, 50 + (cp / 15)));
+    }
+    document.getElementById('eval-text').textContent = scoreText;
+    document.getElementById('eval-fill').style.height = whitePercent + '%';
+  }
+
+  function analyzeCurrentPosition() {
+    if (!stockfish) return;
+    const depth = document.getElementById('depth').value;
+    stockfish.postMessage('stop');
+    stockfish.postMessage('position fen ' + game.fen());
+    stockfish.postMessage('go depth ' + depth);
+  }
+
+  function onDragStart(source, piece) {
+    if (game.game_over()) return false;
+    if (document.getElementById('mode').value === 'play' && (game.turn() === 'b' || piece.search(/^b/) !== -1)) {
+      return false;
+    }
+  }
+
+  function onDrop(source, target) {
+    const move = game.move({ from: source, to: target, promotion: 'q' });
+    if (move === null) return 'snapback';
+    syncHistory();
+    updateStatus();
+    analyzeCurrentPosition();
+  }
+
+  function onSnapEnd() {
+    board.position(game.fen());
+  }
+
+  function updateStatus() {
+    const moveColor = game.turn() === 'w' ? 'Trắng' : 'Đen';
+    let status = 'Lượt của ' + moveColor + (game.in_check() ? ' (Đang bị chiếu!)' : '');
+    if (game.in_checkmate()) status = 'Chiếu hết! ' + (game.turn() === 'w' ? 'Đen' : 'Trắng') + ' thắng.';
+    else if (game.in_draw()) status = 'Ván cờ hòa!';
+    document.getElementById('status').textContent = status;
+  }
+
+  function syncHistory() {
+    historyMoves = game.history({ verbose: true });
+    currentMoveIndex = historyMoves.length;
+    renderMoveList();
+  }
+
+  function renderMoveList() {
+    const box = document.getElementById('moves-list');
+    box.innerHTML = '';
+    historyMoves.forEach((m, idx) => {
+      if (idx % 2 === 0) box.innerHTML += `<span style="color:#71717a">${Math.floor(idx / 2) + 1}.</span> `;
+      const activeClass = (idx + 1 === currentMoveIndex) ? 'active' : '';
+      box.innerHTML += `<span class="move-item ${activeClass}" onclick="goToMove(${idx + 1})">${m.san}</span> `;
+    });
+    box.scrollTop = box.scrollHeight;
+  }
+
+  function goToMove(index) {
+    if (index < 0 || index > historyMoves.length) return;
+    document.getElementById('mode').value = 'analyze';
+    game.reset();
+    for (let i = 0; i < index; i++) game.move(historyMoves[i]);
+    currentMoveIndex = index;
+    board.position(game.fen());
+    renderMoveList();
+    updateStatus();
+    analyzeCurrentPosition();
+  }
+
+  function loadPGN() {
+    const pgn = document.getElementById('pgn-input').value.trim();
+    if (!pgn) return;
+    const tempGame = new Chess();
+    if (tempGame.load_pgn(pgn)) {
+      document.getElementById('mode').value = 'analyze';
+      game.load_pgn(pgn);
+      syncHistory();
+      board.position(game.fen());
+      updateStatus();
+      analyzeCurrentPosition();
+    } else {
+      alert('Chuỗi PGN không hợp lệ!');
+    }
+  }
+
+  function resetGame() {
+    game.reset();
+    board.start();
+    syncHistory();
+    updateStatus();
+    document.getElementById('eval-fill').style.height = '50%';
+    document.getElementById('eval-text').textContent = '0.0';
+  }
+
+  function flipBoard() { board.flip(); }
+
+  function undoMove() {
+    game.undo();
+    if (document.getElementById('mode').value === 'play') game.undo();
+    board.position(game.fen());
+    syncHistory();
+    updateStatus();
+  }
+
+  board = Chessboard('board', {
+    draggable: true,
+    position: 'start',
+    pieceTheme: 'https://chessboardjs.com/img/chesspieces/wikipedia/{piece}.png',
+    onDragStart: onDragStart,
+    onDrop: onDrop,
+    onSnapEnd: onSnapEnd
+  });
+
+  initStockfish();
+</script>
+</body>
+</html>
